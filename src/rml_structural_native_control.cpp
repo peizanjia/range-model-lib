@@ -16,7 +16,7 @@ void require(bool ok, const char *message)
 {
     if (!ok) throw RError(RError::Type::InvalidInput,R_ERROR_REF,message);
 }
-void finite(double value) { require(std::isfinite(value),"Non-finite native control value."); }
+void requireFinite(double value) { require(std::isfinite(value),"Non-finite native control value."); }
 bool sameBits(double first,double second) { return std::memcmp(&first,&second,sizeof(double))==0; }
 void bounded(size_t size) { require(size <= maxEntries,"Native control catalog exceeds its bound."); }
 bool digest(const QString &value)
@@ -62,10 +62,10 @@ void frameBytes(Writer &w,const RStructuralNativeControlFrame &f)
 bool defaultFrame(const RStructuralNativeControlFrame &f) { Writer a,b; frameBytes(a,f); frameBytes(b,{}); return a.bytes==b.bytes; }
 void validateFrame(const RStructuralNativeControlFrame &f)
 {
-    bounded(f.samples.size()); finite(f.sampleTime); finite(f.nextFETime); finite(f.nextControlTime); finite(f.physicalDt);
+    bounded(f.samples.size()); requireFinite(f.sampleTime); requireFinite(f.nextFETime); requireFinite(f.nextControlTime); requireFinite(f.physicalDt);
     require(f.fePhase==0 && f.samplePhase==0,"Unsupported native control frame phase.");
     std::set<QString> ids;
-    for(const auto &v:f.samples) { id(v.sensorId); require(measurement(v.quantity) && ids.insert(v.sensorId).second,"Invalid native control frame sample."); finite(v.value); }
+    for(const auto &v:f.samples) { id(v.sensorId); require(measurement(v.quantity) && ids.insert(v.sensorId).second,"Invalid native control frame sample."); requireFinite(v.value); }
 }
 }
 
@@ -125,7 +125,7 @@ void RStructuralNativeControlSpec::validate() const
         target(a.physicalNodeId,a.physicalMemberId,a.portId,a.axis,targetKind(a.quantity));
         require(targets.emplace(targetKind(a.quantity),a.physicalNodeId,a.physicalMemberId,a.portId,a.axis).second,"Native actions alias the same physical input.");
         require(!std::isnan(a.minimum) && a.minimum!=std::numeric_limits<double>::infinity() && !std::isnan(a.maximum) && a.maximum!=-std::numeric_limits<double>::infinity() && a.minimum<=a.maximum,"Invalid native action amplitude bounds.");
-        require(!std::isnan(a.rateLimit) && a.rateLimit>=0.0,"Invalid native action rate bound."); finite(a.initialCommand); finite(a.noiseAmplitude);
+        require(!std::isnan(a.rateLimit) && a.rateLimit>=0.0,"Invalid native action rate bound."); requireFinite(a.initialCommand); requireFinite(a.noiseAmplitude);
         require(a.initialCommand>=a.minimum && a.initialCommand<=a.maximum,"Native initial command violates its bounds.");
         require(a.delayTicks==0 && a.holdTicks==1 && a.noiseAmplitude==0.0,"Unsupported native conditioning option.");
         if(a.quantity==RStructuralNativeActionQuantity::Force) require(a.initialCommand==0.0,"Native force is an increment initialized to zero.");
@@ -135,7 +135,7 @@ void RStructuralNativeControlSpec::validate() const
     for(size_t i=0;i<piLoops.size();++i) {
         const auto &p=piLoops[i]; id(p.actionId); id(p.sensorId);
         require(actionIds.count(p.actionId) && sensorIds.count(p.sensorId) && loops.insert(p.actionId).second,"PI loops must uniquely cover the action catalog and reference existing sensors.");
-        finite(p.referenceValue); finite(p.proportionalGain); finite(p.integralGain); finite(p.bias); finite(p.initialIntegral);
+        requireFinite(p.referenceValue); requireFinite(p.proportionalGain); requireFinite(p.integralGain); requireFinite(p.bias); requireFinite(p.initialIntegral);
     }
 }
 void RStructuralNativeControlSpec::validate(const RModel &model) const
@@ -199,9 +199,9 @@ void RStructuralNativeControlState::validate() const
     require(completedFE==completedControlTicks && fePhase==0 && samplePhase==0,"Invalid native N=1 control counters or phases.");
     require(!controllerState.isEmpty() && controllerState.size()<=maxEnvelope && lastControllerInputState.size()<=maxEnvelope,"Invalid native controller envelope.");
     bounded(lastActions.size()); bounded(heldValues.size()); bounded(lastAppliedValues.size());
-    for(double v:heldValues) finite(v); for(double v:lastAppliedValues) finite(v); validateFrame(lastFrame);
+    for(double v:heldValues) requireFinite(v); for(double v:lastAppliedValues) requireFinite(v); validateFrame(lastFrame);
     std::set<QString> ids;
-    for(const auto &a:lastActions) { id(a.actionId); require(action(a.quantity) && ids.insert(a.actionId).second && (a.limitFlags&~quint32(3))==0,"Invalid native action record."); finite(a.previousApplied); finite(a.requested); finite(a.conditioned); finite(a.applied); }
+    for(const auto &a:lastActions) { id(a.actionId); require(action(a.quantity) && ids.insert(a.actionId).second && (a.limitFlags&~quint32(3))==0,"Invalid native action record."); requireFinite(a.previousApplied); requireFinite(a.requested); requireFinite(a.conditioned); requireFinite(a.applied); }
     if(completedFE==0) require(lastControllerInputState.isEmpty() && defaultFrame(lastFrame) && lastActions.empty(),"Zero-step native state retains a previous proposal.");
     else require(!lastControllerInputState.isEmpty() && lastFrame.completedFE==completedFE-1 && lastFrame.controlTick==completedControlTicks-1 && lastFrame.physicalDt>0.0,"Invalid native accepted frame or input envelope.");
 }
@@ -230,7 +230,7 @@ void RStructuralNativeControlState::validate(const RStructuralNativeControlSpec 
         quint32 flags=clipped!=r.requested ? R_NATIVE_CONTROL_AMPLITUDE_LIMITED : R_NATIVE_CONTROL_NOT_LIMITED;
         double conditioned=clipped;
         if(std::isfinite(a.rateLimit)) {
-            const double delta=a.rateLimit*lastFrame.physicalDt; finite(delta);
+            const double delta=a.rateLimit*lastFrame.physicalDt; requireFinite(delta);
             const double low=std::max(a.minimum,r.previousApplied-delta);
             const double high=std::min(a.maximum,r.previousApplied+delta);
             conditioned=std::max(low,std::min(high,clipped));

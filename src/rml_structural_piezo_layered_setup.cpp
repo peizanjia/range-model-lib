@@ -16,8 +16,8 @@ constexpr size_t maximumCount = 1000000;
 constexpr int maximumBlob = 16*1024*1024;
 void require(bool ok,const char *message) { if(!ok) throw RError(RError::Type::InvalidInput,R_ERROR_REF,message); }
 void count(size_t n) { require(n<=maximumCount,"Layered piezo source count exceeds its bound."); }
-void finite(double x) { require(std::isfinite(x),"Non-finite layered piezo source value."); }
-template<size_t N> void finite(const std::array<double,N> &a) { for(double x:a) finite(x); }
+void requireFinite(double x) { require(std::isfinite(x),"Non-finite layered piezo source value."); }
+template<size_t N> void requireFinite(const std::array<double,N> &a) { for(double x:a) requireFinite(x); }
 void text(const QString &s,bool identifier=false)
 {
     require(s.toUtf8().size()<=65536,"Layered piezo source text exceeds its bound.");
@@ -38,7 +38,7 @@ template<size_t N> bool exact(const std::array<double,N> &a,const std::array<dou
 struct Writer {
     QByteArray bytes;
     void integer(quint64 x) { for(uint i=0;i<8;++i) bytes.append(char((x>>(8*i))&255)); }
-    void real(double x) { finite(x); static_assert(sizeof(double)==8 && std::numeric_limits<double>::is_iec559,"IEEE binary64 required"); quint64 n; std::memcpy(&n,&x,8); integer(n); }
+    void real(double x) { requireFinite(x); static_assert(sizeof(double)==8 && std::numeric_limits<double>::is_iec559,"IEEE binary64 required"); quint64 n; std::memcpy(&n,&x,8); integer(n); }
     void blob(const QByteArray &b) { integer(quint64(b.size())); bytes.append(b); }
     void text(const QString &s) { ::text(s); blob(s.toUtf8()); }
     template<size_t N> void array(const std::array<double,N> &a) { for(double x:a) real(x); }
@@ -137,15 +137,15 @@ void topology(const RStructuralPiezoLayeredSetup &s,const RModel &m)
     require(defaultLegacyRestart(p.getStructuralDynamicsRestartData()) && defaultTrussRestart(p.getStructuralTrussDynamicsRestartData()),
             "Layered native driver cannot consume legacy dynamics/truss restart state.");
     require(exact(d.getRayleighAlpha(),0.0) && exact(d.getRayleighBeta(),0.0) && d.getModalDampingRatios().empty(),"Layered user damping is the exclusive damping authority.");
-    finite(m.getTimeSolver().getInputStartTime()); finite(m.getTimeSolver().getInputStartTime()-d.getTimeStep());
-    finite(m.getTimeSolver().getInputStartTime()+double(d.getNSteps())*d.getTimeStep());
+    requireFinite(m.getTimeSolver().getInputStartTime()); requireFinite(m.getTimeSolver().getInputStartTime()-d.getTimeStep());
+    requireFinite(m.getTimeSolver().getInputStartTime()+double(d.getNSteps())*d.getTimeStep());
     count(m.getNNodes()); count(m.getNElements()); std::set<uint> nodes,hostNodes,hosts,elements;
     count(m.getNPoints());
     for(uint i=0;i<m.getNPoints();++i) {
-        finite(m.getPoint(i).getVolume());
+        requireFinite(m.getPoint(i).getVolume());
         require(m.getPoint(i).getVolume()==0,"Layered POINT helpers cannot carry artificial volume or point mass.");
     }
-    for(uint i=0;i<m.getNNodes();++i) { physical(m.getNodePhysicalId(i)); require(nodes.insert(m.getNodePhysicalId(i)).second,"Duplicate model physical node."); const auto &n=m.getNode(i); finite(n.getX()); finite(n.getY()); finite(n.getZ()); }
+    for(uint i=0;i<m.getNNodes();++i) { physical(m.getNodePhysicalId(i)); require(nodes.insert(m.getNodePhysicalId(i)).second,"Duplicate model physical node."); const auto &n=m.getNode(i); requireFinite(n.getX()); requireFinite(n.getY()); requireFinite(n.getZ()); }
     const auto hostType=s.family==RStructuralPiezoLayeredModelFamily::PlanarBeam?R_ELEMENT_BEAM1:R_ELEMENT_QUAD1;
     const bool solid=s.family==RStructuralPiezoLayeredModelFamily::Solid3D;
     const auto isHost=[&](RElementType type){return solid?(type==R_ELEMENT_TETRA1||type==R_ELEMENT_HEXA1):type==hostType;};
@@ -189,7 +189,7 @@ void RStructuralPiezoLayeredSetup::validate() const
     require(enabled || !hasNonDefaultData(),"Disabled layered setup contains hidden source data.");
     if(!hasNonDefaultData()) return;
     require(family==RStructuralPiezoLayeredModelFamily::PlanarBeam || family==RStructuralPiezoLayeredModelFamily::FlatPlate || family==RStructuralPiezoLayeredModelFamily::Solid3D,"Invalid native piezo family.");
-    finite(frame.origin); finite(frame.ex); finite(frame.ey); finite(frame.ez);
+    requireFinite(frame.origin); requireFinite(frame.ex); requireFinite(frame.ey); requireFinite(frame.ez);
     const auto dot=[](const std::array<double,3> &a,const std::array<double,3> &b) { double v=0; for(uint i=0;i<3;++i) v+=a[i]*b[i]; return v; };
     for(const auto *a:{&frame.ex,&frame.ey,&frame.ez}) require(std::abs(dot(*a,*a)-1)<1e-10,"Layered frame axis is not normalized.");
     require(std::abs(dot(frame.ex,frame.ey))<1e-10 && std::abs(dot(frame.ex,frame.ez))<1e-10 && std::abs(dot(frame.ey,frame.ez))<1e-10,"Layered frame axes are not orthogonal.");
@@ -202,14 +202,14 @@ void RStructuralPiezoLayeredSetup::validate() const
     for(const auto &v:materials) {
         text(v.materialId,true); require(mats.emplace(v.materialId,&v).second,"Duplicate layered material identity.");
         require(v.form==RStructuralPiezoMaterialForm::StressCharge || v.form==RStructuralPiezoMaterialForm::StrainCharge,"Unknown layered material form.");
-        finite(v.elasticityOrCompliance); finite(v.coupling); finite(v.permittivity); finite(v.density); require(v.density>0,"Layered density must be positive.");
+        requireFinite(v.elasticityOrCompliance); requireFinite(v.coupling); requireFinite(v.permittivity); requireFinite(v.density); require(v.density>0,"Layered density must be positive.");
         require(v.sourceKind==RStructuralPiezoMaterialSourceKind::Example || v.sourceKind==RStructuralPiezoMaterialSourceKind::Vendor || v.sourceKind==RStructuralPiezoMaterialSourceKind::Calibration,"Unknown layered material provenance kind.");
         text(v.sourceId,true); sha(v.sourceSha256); text(v.notes);
         if(!v.piezoelectric) { for(double x:v.coupling) require(x==0,"Mechanical material contains hidden piezo coupling."); for(double x:v.permittivity) require(x==0,"Mechanical material contains hidden permittivity."); }
     }
     std::set<QString> portIds,usedPorts; RStructuralPiezoReadoutSetup catalog;
     for(const auto &v:ports) {
-        require(portIds.insert(v.readout.portId).second,"Duplicate layered port."); catalog.ports.push_back(v.readout); finite(v.initialValue);
+        require(portIds.insert(v.readout.portId).second,"Duplicate layered port."); catalog.ports.push_back(v.readout); requireFinite(v.initialValue);
         if(v.readout.role==RStructuralPiezoPortRole::Sensor && v.readout.readout!=RStructuralPiezoReadoutMode::OpenCircuitVoltage) require(v.initialValue==0,"Short/amplifier sensor must hold zero voltage.");
     }
     catalog.validate(); std::set<uint> hostIds;
@@ -219,7 +219,7 @@ void RStructuralPiezoLayeredSetup::validate() const
 
         for(const auto &l:v.layers) {
             text(l.materialId,true); const auto found=mats.find(l.materialId); require(found!=mats.end(),"Unknown layered material reference.");
-            finite(l.lowerZ); finite(l.upperZ); finite(l.width); finite(l.coverage);
+            requireFinite(l.lowerZ); requireFinite(l.upperZ); requireFinite(l.width); requireFinite(l.coverage);
             require(l.upperZ>l.lowerZ,"Layer has non-positive thickness.");
             if(family==RStructuralPiezoLayeredModelFamily::Solid3D) {
                 require(l.width==1 && l.coverage==std::array<double,4>{{-1,1,-1,1}},"Solid declaration requires neutral width and full volume coverage.");
@@ -239,15 +239,15 @@ void RStructuralPiezoLayeredSetup::validate() const
     }
     require(usedPorts==portIds,"Every layered port must cover a piezoelectric layer.");
     std::set<std::pair<uint,uint>> supportIds;
-    for(const auto &v:supports) { physical(v.physicalNodeId); require(uint(v.dof)<=5,"Unknown layered physical DOF."); finite(v.value); require(supportIds.emplace(v.physicalNodeId,uint(v.dof)).second,"Duplicate layered physical support."); }
-    for(const auto *fields:{&backgroundForces,&initialDisplacements,&initialVelocities}) { count(fields->size()); std::set<uint> ids; for(const auto &v:*fields) { physical(v.physicalNodeId); require(ids.insert(v.physicalNodeId).second,"Duplicate layered physical field node."); finite(v.values); } }
+    for(const auto &v:supports) { physical(v.physicalNodeId); require(uint(v.dof)<=5,"Unknown layered physical DOF."); requireFinite(v.value); require(supportIds.emplace(v.physicalNodeId,uint(v.dof)).second,"Duplicate layered physical support."); }
+    for(const auto *fields:{&backgroundForces,&initialDisplacements,&initialVelocities}) { count(fields->size()); std::set<uint> ids; for(const auto &v:*fields) { physical(v.physicalNodeId); require(ids.insert(v.physicalNodeId).second,"Duplicate layered physical field node."); requireFinite(v.values); } }
     count(workpoint.nodes.size()); count(workpoint.ports.size()); require(workpoint.available || (workpoint.nodes.empty() && workpoint.ports.empty()),"Unavailable layered workpoint contains hidden data.");
     std::set<uint> wpNodes; std::set<QString> wpPorts;
-    for(const auto &v:workpoint.nodes) { physical(v.physicalNodeId); require(wpNodes.insert(v.physicalNodeId).second,"Duplicate layered workpoint node."); finite(v.q0); finite(v.f0); }
-    for(const auto &v:workpoint.ports) { text(v.portId,true); require(wpPorts.insert(v.portId).second && portIds.count(v.portId)==1,"Unknown or duplicate layered workpoint port."); finite(v.V0); finite(v.Q0); }
+    for(const auto &v:workpoint.nodes) { physical(v.physicalNodeId); require(wpNodes.insert(v.physicalNodeId).second,"Duplicate layered workpoint node."); requireFinite(v.q0); requireFinite(v.f0); }
+    for(const auto &v:workpoint.ports) { text(v.portId,true); require(wpPorts.insert(v.portId).second && portIds.count(v.portId)==1,"Unknown or duplicate layered workpoint port."); requireFinite(v.V0); requireFinite(v.Q0); }
     const auto &d=damping; require(uint(d.kind)<=uint(RStructuralPiezoDampingKind::Imported),"Unknown layered damping authority.");
-    finite(d.rayleighAlpha); finite(d.rayleighBeta); finite(d.uniformRatio); require(d.rayleighAlpha>=0 && d.rayleighBeta>=0 && d.uniformRatio>=0,"Negative layered damping value.");
-    count(d.ratios.size()); count(d.clusterEnds.size()); count(d.importedMatrix.size()); for(double x:d.ratios) { finite(x); require(x>=0,"Negative layered modal damping."); } for(double x:d.importedMatrix) finite(x);
+    requireFinite(d.rayleighAlpha); requireFinite(d.rayleighBeta); requireFinite(d.uniformRatio); require(d.rayleighAlpha>=0 && d.rayleighBeta>=0 && d.uniformRatio>=0,"Negative layered damping value.");
+    count(d.ratios.size()); count(d.clusterEnds.size()); count(d.importedMatrix.size()); for(double x:d.ratios) { requireFinite(x); require(x>=0,"Negative layered modal damping."); } for(double x:d.importedMatrix) requireFinite(x);
     require(d.kind==RStructuralPiezoDampingKind::Rayleigh || (d.rayleighAlpha==0 && d.rayleighBeta==0),"Irrelevant Rayleigh damping fields.");
     require(d.kind==RStructuralPiezoDampingKind::UniformModal || d.uniformRatio==0,"Irrelevant uniform damping field.");
     const bool modal=d.kind==RStructuralPiezoDampingKind::PerMode || d.kind==RStructuralPiezoDampingKind::PerCluster;

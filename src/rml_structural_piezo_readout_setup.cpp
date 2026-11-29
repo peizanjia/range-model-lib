@@ -14,7 +14,7 @@ void require(bool ok, const char *message)
     if (!ok) throw RError(RError::Type::InvalidInput,R_ERROR_REF,message);
 }
 void bounded(size_t n) { require(n<=maximumCount,"Piezo readout catalog exceeds its bounded count."); }
-void finite(double v) { require(std::isfinite(v),"Piezo readout source contains a non-finite value."); }
+void requireFinite(double v) { require(std::isfinite(v),"Piezo readout source contains a non-finite value."); }
 void id(const QString &v)
 {
     require(!v.isEmpty() && v.trimmed()==v && v.toUtf8().size()<=4096,"Invalid piezo readout port identity.");
@@ -81,7 +81,7 @@ void RStructuralPiezoReadoutSetup::validate() const
         require(sensor==sensorMode,"Piezo port role conflicts with its electrical readout.");
         if(p.role==RStructuralPiezoPortRole::ActuatorSensor)
             require(p.readout==RStructuralPiezoReadoutMode::ActuatorCharge,"Combined actuator/sensor requires actuator charge readout.");
-        finite(p.Cf); finite(p.Qref); finite(p.VoutBias);
+        requireFinite(p.Cf); requireFinite(p.Qref); requireFinite(p.VoutBias);
         require(p.amplifierPolarity==1 || p.amplifierPolarity==-1,"Ideal charge amplifier polarity must be +1 or -1.");
         if(p.readout==RStructuralPiezoReadoutMode::IdealChargeAmplifier)
             require(p.Cf>0.0,"Ideal charge amplifier feedback capacitance must be positive.");
@@ -94,13 +94,13 @@ void RStructuralPiezoReadoutSetup::validate() const
     for(const auto &n:workpoint.nodes) {
         require(n.physicalNodeId!=0 && n.physicalNodeId!=RConstants::eod && nodes.insert(n.physicalNodeId).second,
                 "Invalid or duplicate piezo workpoint physical node identity.");
-        for(double v:n.q0) finite(v);
-        for(double v:n.f0) finite(v);
+        for(double v:n.q0) requireFinite(v);
+        for(double v:n.f0) requireFinite(v);
     }
     ids.clear();
     for(const auto &p:workpoint.ports) {
         id(p.portId); require(ids.insert(p.portId).second,"Duplicate piezo workpoint port identity.");
-        finite(p.V0); finite(p.Q0);
+        requireFinite(p.V0); requireFinite(p.Q0);
     }
 }
 
@@ -116,7 +116,7 @@ void RStructuralPiezoReadoutSetup::validate(const RModel &model) const
         id(m.portId); require(active.emplace(m.portId,&m).second,"Duplicate active piezo port identity.");
         require(m.kind==RStructuralTrussElectricalKind::Voltage || m.kind==RStructuralTrussElectricalKind::ConductorCharge,
                 "Invalid active piezo electrical kind.");
-        finite(m.initialValue);
+        requireFinite(m.initialValue);
     }
     if(!ports.empty()) require(ports.size()==active.size(),"Piezo readout catalog must classify every active electrical port.");
     const auto &control=model.getProblemSetup().getStructuralNativeControlSpec();
