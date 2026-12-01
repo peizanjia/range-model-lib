@@ -413,6 +413,8 @@ private slots:
     void resizeFailsAtomicallyWhenPhysicalIdentifiersAreExhausted();
     void currentAsciiAndBinaryFormatsRoundTripIdentifiers();
     void asciiAndBinaryResultValuesRoundTripExactly();
+    void resultUpdatePreservesDisplaySettings_data();
+    void resultUpdatePreservesDisplaySettings();
     void legacyV17FixturesReceiveDeterministicElementGroupIdentifiers();
     void legacyAsciiAndBinaryModelsReceiveIdentifiers();
     void malformedCurrentIdentifiersDoNotReplaceExistingModel();
@@ -676,6 +678,54 @@ void TestModelPhysicalIds::asciiAndBinaryResultValuesRoundTripExactly()
         QVERIFY(restoredPosition != RConstants::eod);
         QCOMPARE(restored.getVariable(restoredPosition).getValue(0,1),expected);
     }
+}
+
+void TestModelPhysicalIds::resultUpdatePreservesDisplaySettings_data()
+{
+    QTest::addColumn<double>("oldMin");
+    QTest::addColumn<double>("oldMax");
+    QTest::addColumn<double>("incomingMax");
+    QTest::addColumn<double>("expectedMin");
+    QTest::addColumn<double>("expectedMax");
+    QTest::newRow("replace-collapsed-range") << 0.0 << 0.0 << 0.0 << -160e6 << 0.0;
+    QTest::newRow("preserve-custom-range") << -200e6 << 80e6 << 0.0 << -200e6 << 80e6;
+    QTest::newRow("incoming-constant-range") << 0.0 << 0.0 << -160e6 << -160e6 << -160e6;
+}
+
+void TestModelPhysicalIds::resultUpdatePreservesDisplaySettings()
+{
+    QFETCH(double,oldMin);
+    QFETCH(double,oldMax);
+    QFETCH(double,incomingMax);
+    QFETCH(double,expectedMin);
+    QFETCH(double,expectedMax);
+    RModel previous = makeModel();
+    const uint index = previous.addVariable(RVariable(R_VARIABLE_STRESS_Z));
+    RVariable &oldStress = previous.getVariable(index);
+    oldStress.setApplyType(R_VARIABLE_APPLY_ELEMENT);
+    oldStress.resize(1,previous.getNElements());
+    oldStress.getVariableData().setMinMaxDisplayValue(oldMin,oldMax);
+    oldStress.getVariableData().setValueRangeName(QStringLiteral("user palette"));
+    oldStress.getVariableData().setDisplayValueRange(true);
+    oldStress.getVariableData().setScale(2.0);
+
+    RModel incoming = previous;
+    RVariable &newStress = incoming.getVariable(index);
+    newStress.setValue(0,0,-160e6);
+    newStress.getVariableData().setMinMaxDisplayValue(-160e6,incomingMax);
+    newStress.getVariableData().setValueRangeName(QStringLiteral("solver palette"));
+    newStress.getVariableData().setDisplayValueRange(false);
+    newStress.getVariableData().setScale(1.0);
+
+    previous.update(incoming);
+    const RVariable &updated = previous.getVariable(index);
+    QCOMPARE(updated.getValue(0,0),-160e6);
+    const auto &display = updated.getVariableData();
+    QCOMPARE(display.getMinDisplayValue(),expectedMin);
+    QCOMPARE(display.getMaxDisplayValue(),expectedMax);
+    QCOMPARE(display.getValueRangeName(),QStringLiteral("user palette"));
+    QCOMPARE(display.getDisplayValueRange(),true);
+    QCOMPARE(display.getScale(),2.0);
 }
 
 void TestModelPhysicalIds::legacyV17FixturesReceiveDeterministicElementGroupIdentifiers()

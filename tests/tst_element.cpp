@@ -3,6 +3,7 @@
 #include <cmath>
 
 #include "rml_element.h"
+#include "rml_interpolated_element.h"
 
 class TestElement : public QObject
 {
@@ -19,7 +20,46 @@ private slots:
     void quadraticShapeFunctions();
     void quadraticTopologyUtilities();
     void linearTrussInterpolation();
+    void scalarColorsUseFiniteCoordinates_data();
+    void scalarColorsUseFiniteCoordinates();
 };
+
+void TestElement::scalarColorsUseFiniteCoordinates_data()
+{
+    QTest::addColumn<double>("minimum");
+    QTest::addColumn<double>("maximum");
+    QTest::addColumn<double>("expected");
+    QTest::newRow("constant") << -160e6 << -160e6 << 0.5;
+    QTest::newRow("custom") << -200e6 << 0.0 << 0.2;
+    QTest::newRow("below-range") << -80e6 << 0.0 << 0.01;
+}
+
+void TestElement::scalarColorsUseFiniteCoordinates()
+{
+    QFETCH(double,minimum);
+    QFETCH(double,maximum);
+    QFETCH(double,expected);
+    const RElement triangle(R_ELEMENT_TRI1);
+    RVariable stress(R_VARIABLE_STRESS_Z);
+    stress.setApplyType(R_VARIABLE_APPLY_ELEMENT);
+    stress.resize(1,1);
+    stress.setValue(0,0,-160e6);
+    stress.getVariableData().setMinMaxDisplayValue(minimum,maximum);
+
+    std::vector<double> colors;
+    triangle.findScalarNodeValues(0,stress,colors);
+    QCOMPARE(colors.size(),size_t(triangle.size()));
+    for (double value : colors)
+    {
+        QCOMPARE(value,expected);
+    }
+
+    RInterpolatedElement cut;
+    cut.emplace_back(0,0.25,0.25,0.0);
+    cut.findScalarNodeValues({}, {triangle}, stress, colors);
+    QCOMPARE(colors.size(),size_t(1));
+    QCOMPARE(colors[0],expected);
+}
 
 void TestElement::linearTrussInterpolation()
 {

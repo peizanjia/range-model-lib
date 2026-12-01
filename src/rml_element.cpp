@@ -8,6 +8,7 @@
 #include <rbl_logger.h>
 
 #include "rml_element.h"
+#include "rml_display_range.h"
 #include "rml_element_shape_function.h"
 #include "rml_interpolated_element.h"
 #include "rml_triangle.h"
@@ -2258,10 +2259,7 @@ void RElement::findScalarNodeValues(uint elementID, const RVariable &rVariable, 
 
     for (uint i=0;i<values.size();i++)
     {
-        values[i] = (values[i] - minValue) / (maxValue - minValue);
-
-        values[i] = std::min(values[i],0.99);
-        values[i] = std::max(values[i],0.01);
+        values[i] = std::clamp(RDisplayRange::normalize(values[i],minValue,maxValue),0.01,0.99);
     }
 } /* RElement::findScalarNodeValues */
 

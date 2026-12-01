@@ -180,6 +180,7 @@ qt_add_library(range-model-lib
         include/rml_triangulate.h
         include/rml_variable.h
         include/rml_variable_data.h
+        include/rml_display_range.h
         include/rml_vector_field.h
         include/rml_view_factor_matrix.h
         include/rml_view_factor_matrix_header.h

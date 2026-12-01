@@ -933,7 +933,20 @@ void RModel::update(const RModel &rModel)
     {
         if (this->getVariable(i).getType() == updateVariableType[i])
         {
-            this->getVariable(i).setVariableData(updateVariableData[i]);
+            RVariable &variable = this->getVariable(i);
+            RVariableData displayData = updateVariableData[i];
+            if (displayData.getMinDisplayValue() == displayData.getMaxDisplayValue())
+            {
+                // A collapsed range belongs to the previous result field.
+                const auto &incomingData = variable.getVariableData();
+                const double minimum = incomingData.getMinDisplayValue();
+                const double maximum = incomingData.getMaxDisplayValue();
+                if (std::isfinite(minimum) && std::isfinite(maximum) && minimum <= maximum)
+                {
+                    displayData.setMinMaxDisplayValue(minimum,maximum);
+                }
+            }
+            variable.setVariableData(displayData);
         }
     }
 
