@@ -4631,6 +4631,7 @@ void RFileIO::readAscii(RFile &inFile, RProblemSetup &problemSetup)
     RFileIO::readAscii(inFile,candidate.structuralPiezoAxialRestart);
     if(candidate.structuralPiezoAxialRestart.available && (!candidate.structuralPiezoAxialSetup.enabled || candidate.structuralPiezoAxialRestart.sourceFingerprint!=candidate.structuralPiezoAxialSetup.sourceFingerprint))
         throw RError(RError::Type::ReadFile,R_ERROR_REF,"Axial restart differs from its enabled source.");
+    RFileIO::readAscii(inFile,candidate.structuralStaticContinuationSetup);
     problemSetup = candidate;
 }
 
@@ -4727,11 +4728,16 @@ void RFileIO::readBinary(RFile &inFile, RProblemSetup &problemSetup)
     RFileIO::readBinary(inFile,candidate.structuralPiezoAxialRestart);
     if(candidate.structuralPiezoAxialRestart.available && (!candidate.structuralPiezoAxialSetup.enabled || candidate.structuralPiezoAxialRestart.sourceFingerprint!=candidate.structuralPiezoAxialSetup.sourceFingerprint))
         throw RError(RError::Type::ReadFile,R_ERROR_REF,"Axial restart differs from its enabled source.");
+    RFileIO::readBinary(inFile,candidate.structuralStaticContinuationSetup);
     problemSetup = candidate;
 }
 
 void RFileIO::writeAscii(RSaveFile &outFile, const RProblemSetup &problemSetup, bool addNewLine)
 {
+    problemSetup.structuralStaticContinuationSetup.validate();
+    if (outFile.getVersion() <= RVersion(1,3,24)
+        && problemSetup.structuralStaticContinuationSetup != RStructuralStaticContinuationSetup())
+        throw RError(RError::Type::WriteFile,R_ERROR_REF,"Static continuation requires model format 1.3.25.");
     problemSetup.structuralPiezoAxialSetup.validate();
     problemSetup.structuralPiezoAxialRestart.validate();
     if(outFile.getVersion()<=RVersion(1,3,23) && (problemSetup.structuralPiezoAxialSetup.hasNonDefaultData() || problemSetup.structuralPiezoAxialRestart.hasNonDefaultData()))
@@ -4835,10 +4841,16 @@ void RFileIO::writeAscii(RSaveFile &outFile, const RProblemSetup &problemSetup, 
     RFileIO::writeAscii(outFile,problemSetup.structuralPiezoAxialSetup,addNewLine);
     if(!addNewLine && outFile.getVersion()>RVersion(1,3,23)) RFileIO::writeAscii(outFile,' ',false);
     RFileIO::writeAscii(outFile,problemSetup.structuralPiezoAxialRestart,addNewLine);
+    if (!addNewLine && outFile.getVersion() > RVersion(1,3,24)) RFileIO::writeAscii(outFile,' ',false);
+    RFileIO::writeAscii(outFile,problemSetup.structuralStaticContinuationSetup,addNewLine);
 }
 
 void RFileIO::writeBinary(RSaveFile &outFile, const RProblemSetup &problemSetup)
 {
+    problemSetup.structuralStaticContinuationSetup.validate();
+    if (outFile.getVersion() <= RVersion(1,3,24)
+        && problemSetup.structuralStaticContinuationSetup != RStructuralStaticContinuationSetup())
+        throw RError(RError::Type::WriteFile,R_ERROR_REF,"Static continuation requires model format 1.3.25.");
     problemSetup.structuralPiezoAxialSetup.validate();
     problemSetup.structuralPiezoAxialRestart.validate();
     if(outFile.getVersion()<=RVersion(1,3,23) && (problemSetup.structuralPiezoAxialSetup.hasNonDefaultData() || problemSetup.structuralPiezoAxialRestart.hasNonDefaultData()))
@@ -4893,6 +4905,7 @@ void RFileIO::writeBinary(RSaveFile &outFile, const RProblemSetup &problemSetup)
     RFileIO::writeBinary(outFile,problemSetup.structuralPiezoLayeredRestart);
     RFileIO::writeBinary(outFile,problemSetup.structuralPiezoAxialSetup);
     RFileIO::writeBinary(outFile,problemSetup.structuralPiezoAxialRestart);
+    RFileIO::writeBinary(outFile,problemSetup.structuralStaticContinuationSetup);
 }
 
 
@@ -8127,3 +8140,86 @@ void RFileIO::readAscii(RFile &file,RStructuralPiezoAxialRestart &data) { axialR
 void RFileIO::readBinary(RFile &file,RStructuralPiezoAxialRestart &data) { axialReadBinaryRecord(file,data); }
 void RFileIO::writeAscii(RSaveFile &file,const RStructuralPiezoAxialRestart &data,bool newline) { axialWriteAsciiRecord(file,data,newline); }
 void RFileIO::writeBinary(RSaveFile &file,const RStructuralPiezoAxialRestart &data) { axialWriteBinaryRecord(file,data); }
+
+/*********************************************************************
+ * Version 1.3.25 static continuation study configuration              *
+ *********************************************************************/
+namespace {
+template<class IO> void staticContinuationIO(IO &io,RStructuralStaticContinuationSetup &setup,bool reading)
+{
+    // Keep this tagged record after all existing native setup records.
+    QString tag = "STATIC_CONTINUATION";
+    uint version = 1;
+    io(tag);
+    io(version);
+    if (reading && (tag != "STATIC_CONTINUATION" || version != 1))
+        throw RError(RError::Type::ReadFile,R_ERROR_REF,"Invalid static continuation tag or payload version.");
+    io(setup.enabled);
+    io(setup.displacementScaleM);
+    io(setup.arcIncrement);
+    io(setup.normalizedTolerance);
+    io(setup.acceptedIncrements);
+    io(setup.maximumCorrections);
+}
+
+bool staticContinuationWriteVersion(RSaveFile &file,const RStructuralStaticContinuationSetup &setup)
+{
+    setup.validate();
+    if (file.getVersion() > RVersion(1,3,24)) return true;
+    if (setup != RStructuralStaticContinuationSetup())
+        throw RError(RError::Type::WriteFile,R_ERROR_REF,"Static continuation requires model format 1.3.25.");
+    return false;
+}
+}
+
+void RFileIO::readAscii(RFile &file,RStructuralStaticContinuationSetup &setup)
+{
+    RStructuralStaticContinuationSetup candidate;
+    if (file.getVersion() > RVersion(1,3,24))
+    {
+        auto read = [&](auto &value) { nativeReadAscii(file,value); };
+        staticContinuationIO(read,candidate,true);
+        candidate.validate();
+    }
+    setup = candidate;
+}
+
+void RFileIO::readBinary(RFile &file,RStructuralStaticContinuationSetup &setup)
+{
+    RStructuralStaticContinuationSetup candidate;
+    if (file.getVersion() > RVersion(1,3,24))
+    {
+        auto read = [&](auto &value) { nativeReadBinary(file,value); };
+        staticContinuationIO(read,candidate,true);
+        candidate.validate();
+    }
+    setup = candidate;
+}
+
+void RFileIO::writeAscii(RSaveFile &file,const RStructuralStaticContinuationSetup &setup,bool addNewLine)
+{
+    if (!staticContinuationWriteVersion(file,setup)) return;
+    struct PrecisionGuard
+    {
+        QTextStream &stream;
+        int previous;
+        ~PrecisionGuard() { stream.setRealNumberPrecision(previous); }
+    } guard{file.getTextStream(),file.getTextStream().realNumberPrecision()};
+    file.getTextStream().setRealNumberPrecision(std::numeric_limits<double>::max_digits10);
+    auto candidate = setup;
+    bool first = true;
+    auto write = [&](auto &value) {
+        if (!first && !addNewLine) RFileIO::writeAscii(file,' ',false);
+        trussWriteAsciiValue(file,value,addNewLine);
+        first = false;
+    };
+    staticContinuationIO(write,candidate,false);
+}
+
+void RFileIO::writeBinary(RSaveFile &file,const RStructuralStaticContinuationSetup &setup)
+{
+    if (!staticContinuationWriteVersion(file,setup)) return;
+    auto candidate = setup;
+    auto write = [&](auto &value) { RFileIO::writeBinary(file,value); };
+    staticContinuationIO(write,candidate,false);
+}

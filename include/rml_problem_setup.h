@@ -19,6 +19,7 @@
 #include "rml_structural_piezo_readout_setup.h"
 #include "rml_structural_piezo_layered_setup.h"
 #include "rml_structural_piezo_axial_setup.h"
+#include "rml_structural_static_continuation_setup.h"
 
 //! Structural mass-matrix assembly used by transient and modal solvers.
 enum class RMassMatrixType
@@ -67,6 +68,7 @@ class RProblemSetup
         RStructuralPiezoLayeredRestart structuralPiezoLayeredRestart;
         RStructuralPiezoAxialSetup structuralPiezoAxialSetup;
         RStructuralPiezoAxialRestart structuralPiezoAxialRestart;
+        RStructuralStaticContinuationSetup structuralStaticContinuationSetup;
         //! Solver execution policy.
         RParallelExecutionConfig parallelExecutionConfig;
 
@@ -206,6 +208,11 @@ class RProblemSetup
         const RStructuralPiezoAxialRestart &getStructuralPiezoAxialRestart() const;
         RStructuralPiezoAxialRestart &getStructuralPiezoAxialRestart();
         void setStructuralPiezoAxialRestart(const RStructuralPiezoAxialRestart &state);
+
+        //! Static continuation study settings.
+        const RStructuralStaticContinuationSetup &getStructuralStaticContinuationSetup() const;
+        RStructuralStaticContinuationSetup &getStructuralStaticContinuationSetup();
+        void setStructuralStaticContinuationSetup(const RStructuralStaticContinuationSetup &setup);
 
         //! Convert to printable string.
         QString toString() const;

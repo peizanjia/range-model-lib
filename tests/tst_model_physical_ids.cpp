@@ -619,7 +619,7 @@ void TestModelPhysicalIds::currentAsciiAndBinaryFormatsRoundTripIdentifiers()
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
     const RModel source = makeGroupModel();
-    QCOMPARE(RModel::version.toString(),QStringLiteral("1.3.24"));
+    QCOMPARE(RModel::version.toString(),QStringLiteral("1.3.25"));
 
     for (bool binary : {false,true})
     {

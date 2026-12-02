@@ -28,6 +28,7 @@ void RProblemSetup::_init(const RProblemSetup *pProblemSetup)
         this->structuralPiezoLayeredRestart = pProblemSetup->structuralPiezoLayeredRestart;
         this->structuralPiezoAxialSetup = pProblemSetup->structuralPiezoAxialSetup;
         this->structuralPiezoAxialRestart = pProblemSetup->structuralPiezoAxialRestart;
+        this->structuralStaticContinuationSetup = pProblemSetup->structuralStaticContinuationSetup;
         this->parallelExecutionConfig = pProblemSetup->parallelExecutionConfig;
     }
 }
@@ -354,3 +355,7 @@ void RProblemSetup::setStructuralPiezoAxialSetup(const RStructuralPiezoAxialSetu
 const RStructuralPiezoAxialRestart &RProblemSetup::getStructuralPiezoAxialRestart() const { return structuralPiezoAxialRestart; }
 RStructuralPiezoAxialRestart &RProblemSetup::getStructuralPiezoAxialRestart() { return structuralPiezoAxialRestart; }
 void RProblemSetup::setStructuralPiezoAxialRestart(const RStructuralPiezoAxialRestart &state) { state.validate(); structuralPiezoAxialRestart=state; }
+
+const RStructuralStaticContinuationSetup &RProblemSetup::getStructuralStaticContinuationSetup() const { return structuralStaticContinuationSetup; }
+RStructuralStaticContinuationSetup &RProblemSetup::getStructuralStaticContinuationSetup() { return structuralStaticContinuationSetup; }
+void RProblemSetup::setStructuralStaticContinuationSetup(const RStructuralStaticContinuationSetup &setup) { setup.validate(); structuralStaticContinuationSetup=setup; }

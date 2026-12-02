@@ -53,6 +53,7 @@
 #include "rml_structural_piezo_readout_setup.h"
 #include "rml_structural_piezo_layered_setup.h"
 #include "rml_structural_piezo_axial_setup.h"
+#include "rml_structural_static_continuation_setup.h"
 #include "rml_surface.h"
 #include "rml_volume.h"
 #include "rml_variable.h"
@@ -803,6 +804,11 @@ class RFileIO
         static void writeBinary(RSaveFile &outFile, const RProblemTaskItem &problemTaskItem);
 
         // RProblemSetup
+
+        static void readAscii(RFile &inFile, RStructuralStaticContinuationSetup &setup);
+        static void readBinary(RFile &inFile, RStructuralStaticContinuationSetup &setup);
+        static void writeAscii(RSaveFile &outFile, const RStructuralStaticContinuationSetup &setup, bool addNewLine = true);
+        static void writeBinary(RSaveFile &outFile, const RStructuralStaticContinuationSetup &setup);
 
         //! Read RProblemSetup.
         static void readAscii(RFile &inFile, RProblemSetup &problemSetup);
