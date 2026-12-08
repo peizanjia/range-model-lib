@@ -3,6 +3,7 @@
 #include <cmath>
 
 #include "rml_element.h"
+#include "rml_model.h"
 #include "rml_interpolated_element.h"
 
 class TestElement : public QObject
@@ -13,6 +14,8 @@ private slots:
 
     void nodeCountByType();
     void typeChangeResizesNodes();
+    void intersectionSweepMatchesAllPairs_data();
+    void intersectionSweepMatchesAllPairs();
     void nodeIds();
     void hasNodeId();
     void names();
@@ -23,6 +26,54 @@ private slots:
     void scalarColorsUseFiniteCoordinates_data();
     void scalarColorsUseFiniteCoordinates();
 };
+
+void TestElement::intersectionSweepMatchesAllPairs_data()
+{
+    QTest::addColumn<int>("axis");
+    QTest::newRow("xy-strip") << 0;
+    QTest::newRow("yz-strip") << 1;
+    QTest::newRow("zx-strip") << 2;
+}
+
+void TestElement::intersectionSweepMatchesAllPairs()
+{
+    QFETCH(int, axis);
+    RModel model;
+    QVERIFY(model.findIntersectedElements().isEmpty());
+    const auto node = [&](double x, double y, double z) {
+        const uint id = model.getNNodes();
+        model.addNode(axis == 0 ? RNode(x,y,z) : axis == 1 ? RNode(z,x,y) : RNode(y,z,x));
+        return id;
+    };
+    const auto line = [&](uint a, uint b) {
+        RElement e(R_ELEMENT_TRUSS1);
+        e.setNodeId(0,a); e.setNodeId(1,b); model.addElement(e);
+    };
+    // Input order deliberately differs from spatial order. Include shared nodes
+    // and pairs with overlapping boxes whose segments do not intersect.
+    for (int i = 39; i >= 0; --i)
+    {
+        const double x = i * 4.0;
+        const uint a = node(x,0,0), b = node(x+2,2,0);
+        line(a,b);
+        line(node(x,2,0),node(x+2,0,0));
+        line(b,node(x+2.5,2,0));
+        line(node(x,1,0.5),node(x+2,1,0.5));
+    }
+    std::set<uint> expected;
+    for (uint i = 0; i < model.getNElements(); ++i)
+        for (uint j = i+1; j < model.getNElements(); ++j)
+        {
+            QList<RR3Vector> intersections;
+            if (RElement::findIntersectionPoints(model.getElement(i),model.getElement(j),model.getNodes(),intersections,true))
+            {
+                expected.insert(i);
+                expected.insert(j);
+            }
+        }
+    QVERIFY(!expected.empty());
+    QCOMPARE(model.findIntersectedElements(), QList<uint>(expected.begin(),expected.end()));
+}
 
 void TestElement::scalarColorsUseFiniteCoordinates_data()
 {

@@ -18,6 +18,9 @@
 #include <unistd.h>
 #endif
 
+#include <algorithm>
+#include <array>
+#include <atomic>
 #include <cmath>
 #include <omp.h>
 #include <stack>
@@ -6340,74 +6343,77 @@ QList<uint> RModel::findIntersectedElements() const
     RLogger::info("Finding intersected elements\n");
     RLogger::indent();
 
-    QVector<bool> intElements;
-    intElements.resize(int(this->getNElements()));
-    intElements.fill(false);
-
-    QVector<RLimitBox> limitBoxes(this->getNElements());
-    for (uint i=0;i<this->getNElements();i++)
+    const uint count = this->getNElements();
+    std::vector<RLimitBox> boxes(count);
+    RLimitBox extent;
+    for (uint id = 0; id < count; ++id)
     {
-        this->getElement(i).findLimitBox(this->getNodes(),limitBoxes[i]);
+        this->getElement(id).findLimitBox(this->getNodes(), boxes[id]);
+        if (id == 0) extent = boxes[id];
+        else extent.merge(boxes[id]);
     }
+    std::array<double,3> low, high;
+    extent.getLimits(low[0], high[0], low[1], high[1], low[2], high[2]);
+    unsigned axis = 0;
+    for (unsigned a = 1; a < low.size(); ++a)
+        if (high[a] - low[a] > high[axis] - low[axis]) axis = a;
 
-    RProgressInitialize("Finding intersected elements");
-    const uint64_t n_total = uint64_t(this->getNElements()) * (this->getNElements() - 1) / 2;
-    std::atomic<uint64_t> n_count(0);
-#pragma omp parallel for schedule(dynamic) default(shared)
-    for (int64_t i=0;i<int64_t(this->getNElements());i++)
+    struct Interval { double lower, upper; uint id; };
+    std::vector<Interval> intervals;
+    intervals.reserve(count);
+    for (uint id = 0; id < count; ++id)
     {
-#pragma omp critical
-        {
-            RProgressPrint(n_count,n_total);
-        }
-        if ((i % 100) == 0)
-        {
-            if (omp_get_thread_num() == 0)
-            {
-                RProgressPrint(n_count.load(), n_total);
-            }
-        }
+        boxes[id].getLimits(low[0], high[0], low[1], high[1], low[2], high[2]);
+        // A nonfinite coordinate cannot be used to exclude a potential pair.
+        const bool finite = std::isfinite(low[axis]) && std::isfinite(high[axis]);
+        intervals.push_back({finite ? low[axis] : -std::numeric_limits<double>::infinity(),
+                             finite ? high[axis] : std::numeric_limits<double>::infinity(), id});
+    }
+    std::sort(intervals.begin(), intervals.end(), [](const Interval &a, const Interval &b) {
+        return std::tie(a.lower, a.id) < std::tie(b.lower, b.id);
+    });
 
-        for (int64_t j=i+1;j<int64_t(this->getNElements());j++)
+    std::vector<std::atomic_bool> intersected(count);
+    for (auto &flag : intersected) flag.store(false, std::memory_order_relaxed);
+    RProgressInitialize("Finding intersected elements");
+    unsigned processed = 0;
+    constexpr unsigned batchSize = 64;
+    const unsigned batches = count / batchSize + (count % batchSize != 0);
+#pragma omp parallel for schedule(dynamic) default(shared)
+    for (int64_t batch = 0; batch < int64_t(batches); ++batch)
+    {
+        const auto begin = size_t(batch) * batchSize;
+        const auto end = std::min(intervals.size(), begin + batchSize);
+        for (size_t i = begin; i < end; ++i)
         {
-            n_count.fetch_add(1, std::memory_order_relaxed);
-            if ((intElements[i] && intElements[j]) || !RLimitBox::areIntersecting(limitBoxes[i],limitBoxes[j]))
+            const auto &first = intervals[i];
+            for (size_t j = i + 1; j < intervals.size(); ++j)
             {
-                continue;
-            }
-
-            QList<RR3Vector> x;
-            if (RElement::findIntersectionPoints(this->getElement(i),this->getElement(uint(j)),this->getNodes(),x,true))
-            {
-#pragma omp critical
+                const auto &second = intervals[j];
+                if (second.lower - first.upper > RConstants::eps) break;
+                if ((intersected[first.id].load(std::memory_order_relaxed) && intersected[second.id].load(std::memory_order_relaxed))
+                    || !RLimitBox::areIntersecting(boxes[first.id], boxes[second.id])) continue;
+                const auto ids = std::minmax(first.id, second.id);
+                QList<RR3Vector> intersections;
+                if (RElement::findIntersectionPoints(this->getElement(ids.first), this->getElement(ids.second),
+                                                      this->getNodes(), intersections, true))
                 {
-                    intElements[i] = true;
-                    intElements[j] = true;
+                    intersected[first.id].store(true, std::memory_order_relaxed);
+                    intersected[second.id].store(true, std::memory_order_relaxed);
                 }
             }
+        }
+#pragma omp critical(range_intersection_progress)
+        {
+            processed += unsigned(end - begin);
+            RProgressPrint(processed, count);
         }
     }
     RProgressFinalize("Done");
 
-    uint nIntersected = 0;
-    for (int i=0;i<intElements.size();i++)
-    {
-        if (intElements[i])
-        {
-            nIntersected++;
-        }
-    }
-
     QList<uint> elementIDs;
-    elementIDs.reserve(int(nIntersected));
-
-    for (int i=0;i<intElements.size();i++)
-    {
-        if (intElements[i])
-        {
-            elementIDs.append(uint(i));
-        }
-    }
+    for (uint id = 0; id < count; ++id)
+        if (intersected[id].load(std::memory_order_relaxed)) elementIDs.append(id);
 
     RLogger::unindent();
 
