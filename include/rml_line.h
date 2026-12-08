@@ -40,6 +40,10 @@ class RLine : public RElementGroup
         double torsionalSectionModulus;
         //! Preferred section local Y direction in global coordinates.
         RR3Vector localYDirection;
+        //! Optional analytic CAD circle in the world XY plane, independent of mesh nodes.
+        bool cadCircle;
+        RR3Vector cadCircleCenter;
+        double cadCircleRadius;
 
     public:
 
@@ -78,6 +82,15 @@ class RLine : public RElementGroup
 
         const RR3Vector &getLocalYDirection() const;
         void setLocalYDirection(const RR3Vector &localYDirection);
+
+        bool hasCadCircle() const;
+        const RR3Vector &getCadCircleCenter() const;
+        double getCadCircleRadius() const;
+        //! Bind a finite circle with center Z=0 and positive finite radius.
+        //! Geometry transforms retain this world-space reference; callers must
+        //! verify the current boundary nodes before using it for projection.
+        void setCadCircle(const RR3Vector &center, double radius);
+        void clearCadCircle();
 
         //! Find line length.
         double findLength(const std::vector<RNode> &nodes, const std::vector<RElement> &elements) const;

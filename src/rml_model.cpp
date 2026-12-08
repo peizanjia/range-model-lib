@@ -43,6 +43,18 @@ const RVersion RModel::version = RVersion(FILE_MAJOR_VERSION,FILE_MINOR_VERSION,
 
 namespace
 {
+bool modelHasCadCircle(const RModel &model)
+{
+    for (uint i=0;i<model.getNLines();++i)
+        if (model.getLine(i).hasCadCircle()) return true;
+    return false;
+}
+
+RVersion modelWriteVersion(const RModel &model)
+{
+    // Keep unbound model bytes and hashes compatible with MODEL 1.3.25.
+    return modelHasCadCircle(model) ? RModel::version : RVersion(1,3,25);
+}
 template<class T> QByteArray bindingPublicationBytes(const T &value)
 {
     QTemporaryDir directory;
@@ -8698,7 +8710,8 @@ void RModel::writeAscii(const QString &fileName) const
 
     // Native source fingerprints use exact binary64 geometry, material and
     // boundary values; the complete ASCII model must preserve those inputs.
-    if (this->problemSetup.getStructuralTrussDynamicsSetup().hasNonDefaultData()
+    if (modelHasCadCircle(*this)
+        || this->problemSetup.getStructuralTrussDynamicsSetup().hasNonDefaultData()
         || this->problemSetup.getStructuralTrussDynamicsRestartData().hasNonDefaultData()
         || this->problemSetup.getStructuralNativeControlSpec().hasNonDefaultData()
         || this->problemSetup.getStructuralNativeControlState().hasNonDefaultData()
@@ -8721,7 +8734,7 @@ void RModel::writeAscii(const QString &fileName) const
                     + this->getNIsos();
     uint64_t cstep = 0;
 
-    RFileHeader fileHeader(R_FILE_TYPE_MODEL,RModel::version);
+    RFileHeader fileHeader(R_FILE_TYPE_MODEL,modelWriteVersion(*this));
     RLogger::debug("File header: %s\n",fileHeader.toString().toUtf8().constData());
     RFileIO::writeAscii(modelFile,fileHeader);
 
@@ -8916,7 +8929,7 @@ void RModel::writeBinary(const QString &fileName) const
                     + this->getNIsos();
     uint64_t cstep = 0;
 
-    RFileHeader fileHeader(R_FILE_TYPE_MODEL,RModel::version);
+    RFileHeader fileHeader(R_FILE_TYPE_MODEL,modelWriteVersion(*this));
     RLogger::debug("File header: %s\n",fileHeader.toString().toUtf8().constData());
     RFileIO::writeBinary(modelFile,fileHeader);
 

@@ -3396,6 +3396,27 @@ void RFileIO::readAscii(RFile &inFile, RLine &line)
         RFileIO::readAscii(inFile,line.sectionModulusZ);
         RFileIO::readAscii(inFile,line.torsionalSectionModulus);
     }
+    if (inFile.getVersion() > RVersion(1,3,25))
+    {
+        uint present = 0;
+        RFileIO::readAscii(inFile,present);
+        if (present > 1)
+            throw RError(RError::Type::ReadFile,R_ERROR_REF,"Invalid CAD circle presence flag.");
+        if (present)
+        {
+            RR3Vector center;
+            double radius = 0.0;
+            // Do not accept the legacy permissive double parser here: CAD
+            // projection requires every serialized scalar to be valid.
+            QTextStream &stream = inFile.getTextStream();
+            stream >> center[0] >> center[1] >> center[2] >> radius;
+            if (stream.status() != QTextStream::Ok)
+                throw RError(RError::Type::ReadFile,R_ERROR_REF,"Invalid CAD circle coordinates.");
+            line.setCadCircle(center,radius);
+        }
+        else line.clearCadCircle();
+    }
+    else line.clearCadCircle();
 }
 
 void RFileIO::readBinary(RFile &inFile, RLine &line)
@@ -3415,10 +3436,29 @@ void RFileIO::readBinary(RFile &inFile, RLine &line)
         RFileIO::readBinary(inFile,line.sectionModulusZ);
         RFileIO::readBinary(inFile,line.torsionalSectionModulus);
     }
+    if (inFile.getVersion() > RVersion(1,3,25))
+    {
+        uint present = 0;
+        RFileIO::readBinary(inFile,present);
+        if (present > 1)
+            throw RError(RError::Type::ReadFile,R_ERROR_REF,"Invalid CAD circle presence flag.");
+        if (present)
+        {
+            RR3Vector center;
+            double radius = 0.0;
+            RFileIO::readBinary(inFile,center);
+            RFileIO::readBinary(inFile,radius);
+            line.setCadCircle(center,radius);
+        }
+        else line.clearCadCircle();
+    }
+    else line.clearCadCircle();
 }
 
 void RFileIO::writeAscii(RSaveFile &outFile, const RLine &line, bool addNewLine)
 {
+    if (line.hasCadCircle() && outFile.getVersion() <= RVersion(1,3,25))
+        throw RError(RError::Type::WriteFile,R_ERROR_REF,"CAD circle binding requires MODEL 1.3.26 or newer.");
     RFileIO::writeAscii(outFile,static_cast<const RElementGroup&>(line),addNewLine);
     if (!addNewLine)
     {
@@ -3438,11 +3478,34 @@ void RFileIO::writeAscii(RSaveFile &outFile, const RLine &line, bool addNewLine)
     RFileIO::writeAscii(outFile,' ',false);
     RFileIO::writeAscii(outFile,line.sectionModulusZ,false);
     RFileIO::writeAscii(outFile,' ',false);
-    RFileIO::writeAscii(outFile,line.torsionalSectionModulus,addNewLine);
+    RFileIO::writeAscii(outFile,line.torsionalSectionModulus,
+                        addNewLine && outFile.getVersion() <= RVersion(1,3,25));
+    if (outFile.getVersion() > RVersion(1,3,25))
+    {
+        RFileIO::writeAscii(outFile,' ',false);
+        RFileIO::writeAscii(outFile,uint(line.hasCadCircle()),false);
+        if (line.hasCadCircle())
+        {
+            struct PrecisionGuard
+            {
+                QTextStream &stream;
+                int previous;
+                ~PrecisionGuard() { stream.setRealNumberPrecision(previous); }
+            } guard{outFile.getTextStream(),outFile.getTextStream().realNumberPrecision()};
+            outFile.getTextStream().setRealNumberPrecision(std::numeric_limits<double>::max_digits10);
+            RFileIO::writeAscii(outFile,' ',false);
+            RFileIO::writeAscii(outFile,line.getCadCircleCenter(),false);
+            RFileIO::writeAscii(outFile,' ',false);
+            RFileIO::writeAscii(outFile,line.getCadCircleRadius(),false);
+        }
+        if (addNewLine) RFileIO::writeNewLineAscii(outFile);
+    }
 }
 
 void RFileIO::writeBinary(RSaveFile &outFile, const RLine &line)
 {
+    if (line.hasCadCircle() && outFile.getVersion() <= RVersion(1,3,25))
+        throw RError(RError::Type::WriteFile,R_ERROR_REF,"CAD circle binding requires MODEL 1.3.26 or newer.");
     RFileIO::writeBinary(outFile,static_cast<const RElementGroup&>(line));
     RFileIO::writeBinary(outFile,line.crossArea);
     RFileIO::writeBinary(outFile,line.secondMomentY);
@@ -3452,6 +3515,15 @@ void RFileIO::writeBinary(RSaveFile &outFile, const RLine &line)
     RFileIO::writeBinary(outFile,line.sectionModulusY);
     RFileIO::writeBinary(outFile,line.sectionModulusZ);
     RFileIO::writeBinary(outFile,line.torsionalSectionModulus);
+    if (outFile.getVersion() > RVersion(1,3,25))
+    {
+        RFileIO::writeBinary(outFile,uint(line.hasCadCircle()));
+        if (line.hasCadCircle())
+        {
+            RFileIO::writeBinary(outFile,line.getCadCircleCenter());
+            RFileIO::writeBinary(outFile,line.getCadCircleRadius());
+        }
+    }
 }
 
 

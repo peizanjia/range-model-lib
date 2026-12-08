@@ -619,7 +619,7 @@ void TestModelPhysicalIds::currentAsciiAndBinaryFormatsRoundTripIdentifiers()
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
     const RModel source = makeGroupModel();
-    QCOMPARE(RModel::version.toString(),QStringLiteral("1.3.25"));
+    QCOMPARE(RModel::version.toString(),QStringLiteral("1.3.26"));
 
     for (bool binary : {false,true})
     {
@@ -756,6 +756,7 @@ void TestModelPhysicalIds::legacyV17FixturesReceiveDeterministicElementGroupIden
         for (uint i=0;i<restored.getNLines();i++)
         {
             QCOMPARE(restored.getLine(i).getPhysicalId(),expectedGroupId++);
+            QVERIFY(!restored.getLine(i).hasCadCircle());
         }
         for (uint i=0;i<restored.getNSurfaces();i++)
         {
@@ -768,6 +769,15 @@ void TestModelPhysicalIds::legacyV17FixturesReceiveDeterministicElementGroupIden
         RPoint addedPoint;
         restored.addPoint(addedPoint);
         QCOMPARE(restored.getPoint(restored.getNPoints()-1).getPhysicalId(),expectedGroupId);
+
+        // Loading a genuine old native file into an already bound model must
+        // replace the optional CAD state as well as group membership.
+        QVERIFY(restored.getNLines() > 0);
+        for (uint i=0;i<restored.getNLines();++i)
+            restored.getLine(i).setCadCircle(RR3Vector(0,0,0),1.0);
+        restored.read(fixturePath);
+        for (uint i=0;i<restored.getNLines();++i)
+            QVERIFY(!restored.getLine(i).hasCadCircle());
     }
 }
 

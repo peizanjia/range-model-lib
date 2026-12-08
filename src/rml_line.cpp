@@ -1,4 +1,5 @@
 #include <rbl_error.h>
+#include <cmath>
 
 #include "rml_element.h"
 #include "rml_line.h"
@@ -14,6 +15,9 @@ RLine::RLine ()
     , sectionModulusZ(0.0)
     , torsionalSectionModulus(0.0)
     , localYDirection(0.0,1.0,0.0)
+    , cadCircle(false)
+    , cadCircleCenter(0.0,0.0,0.0)
+    , cadCircleRadius(0.0)
 {
     this->name = RLine::defaultName;
     this->_init ();
@@ -43,6 +47,10 @@ void RLine::_init (const RLine *pLine)
         this->setSectionModulusZ(pLine->getSectionModulusZ());
         this->setTorsionalSectionModulus(pLine->getTorsionalSectionModulus());
         this->setLocalYDirection(pLine->getLocalYDirection());
+        if (pLine->hasCadCircle())
+            this->setCadCircle(pLine->getCadCircleCenter(),pLine->getCadCircleRadius());
+        else
+            this->clearCadCircle();
     }
 } /* RLine::_init */
 
@@ -171,6 +179,39 @@ void RLine::setLocalYDirection(const RR3Vector &localYDirection)
     this->localYDirection = direction;
 }
 
+
+bool RLine::hasCadCircle() const
+{
+    return this->cadCircle;
+}
+
+const RR3Vector &RLine::getCadCircleCenter() const
+{
+    return this->cadCircleCenter;
+}
+
+double RLine::getCadCircleRadius() const
+{
+    return this->cadCircleRadius;
+}
+
+void RLine::setCadCircle(const RR3Vector &center, double radius)
+{
+    if (!std::isfinite(center[0]) || !std::isfinite(center[1])
+        || !std::isfinite(center[2]) || center[2] != 0.0
+        || !std::isfinite(radius) || radius <= 0.0)
+        throw RError(RError::Type::InvalidInput,R_ERROR_REF,"CAD circle requires a finite XY center and positive finite radius.");
+    this->cadCircleCenter = center;
+    this->cadCircleRadius = radius;
+    this->cadCircle = true;
+}
+
+void RLine::clearCadCircle()
+{
+    this->cadCircle = false;
+    this->cadCircleCenter = RR3Vector(0.0,0.0,0.0);
+    this->cadCircleRadius = 0.0;
+}
 
 double RLine::findLength(const std::vector<RNode> &nodes, const std::vector<RElement> &elements) const
 {
