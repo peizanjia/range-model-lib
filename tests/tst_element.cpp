@@ -16,6 +16,9 @@ private slots:
     void typeChangeResizesNodes();
     void intersectionSweepMatchesAllPairs_data();
     void intersectionSweepMatchesAllPairs();
+    void sharedLineEndpointSurvivesCoordinateScaling();
+    void lineIntersectionControls();
+    void collinearOverlapWithOverflowingRayLength();
     void nodeIds();
     void hasNodeId();
     void names();
@@ -73,6 +76,104 @@ void TestElement::intersectionSweepMatchesAllPairs()
         }
     QVERIFY(!expected.empty());
     QCOMPARE(model.findIntersectedElements(), QList<uint>(expected.begin(),expected.end()));
+}
+
+void TestElement::sharedLineEndpointSurvivesCoordinateScaling()
+{
+    // Two actual cable-net joints. Both pairs span only nanometres in Y, so
+    // scaling by the narrowest axis magnifies error at the shared endpoint.
+    RModel model;
+    const RNode nodes[] = {
+        {-0.14583341797967075, -1.7681362078586058, -0.20593550482917955},
+        {-8.562929293925172e-16, -1.7681362048891207, -0.20201779493970162},
+        {-9.476472320776486e-16, -1.7681362048891203, -0.06733926497990067},
+        {-0.14583352926119686, -3.536274607466562, 0.4527383944318577},
+        {-1.9150304548575347e-15, -3.536274578213778, 0.4488216560121839},
+        {-1.9104399963198814e-15, -3.536274578213778, 0.299214437341456}
+    };
+    for (const auto &node : nodes)
+        model.addNode(node);
+    const uint connectivity[][2] = {{0, 1}, {1, 2}, {3, 4}, {5, 4}};
+    for (const auto &endpoints : connectivity)
+    {
+        RElement cable(R_ELEMENT_TRUSS1);
+        cable.setNodeId(0, endpoints[0]);
+        cable.setNodeId(1, endpoints[1]);
+        model.addElement(cable);
+    }
+    for (const uint first : {0u, 2u})
+    {
+        for (const bool testOnly : {true, false})
+        {
+            QList<RR3Vector> hits;
+            QVERIFY(!RElement::findIntersectionPoints(model.getElement(first), model.getElement(first + 1),
+                                                      model.getNodes(), hits, testOnly));
+            QVERIFY(!RElement::findIntersectionPoints(model.getElement(first + 1), model.getElement(first),
+                                                      model.getNodes(), hits, testOnly));
+            QVERIFY(hits.isEmpty());
+        }
+    }
+    QVERIFY(model.findIntersectedElements().isEmpty());
+}
+
+void TestElement::lineIntersectionControls()
+{
+    const std::vector<RNode> nodes{{0.0, 0.0, 0.0}, {2.0, 0.0, 0.0}, {1.0, 0.0, 0.0},
+                                   {-1.0, 0.0, 0.0}, {1.0, -1.0, 0.0}, {1.0, 1.0, 0.0}};
+    RElement beam(R_ELEMENT_BEAM1);
+    beam.setNodeId(0, 0);
+    beam.setNodeId(1, 1);
+    const struct
+    {
+        uint first;
+        uint second;
+        bool expectIntersection;
+    } cases[] = {
+        {4, 5, true},  // Crossing with disjoint node IDs.
+        {0, 2, true},  // Same-ray overlap with a shared endpoint.
+        {0, 3, false}, // Opposite rays meet at their shared endpoint.
+        {1, 0, false}  // Duplicate member with no interior split point.
+    };
+    for (const auto &[first, second, expectIntersection] : cases)
+    {
+        RElement cable(R_ELEMENT_TRUSS1);
+        cable.setNodeId(0, first);
+        cable.setNodeId(1, second);
+        QList<RR3Vector> hits;
+        QCOMPARE(RElement::findIntersectionPoints(beam, cable, nodes, hits, true), expectIntersection);
+        QVERIFY(hits.isEmpty());
+        QCOMPARE(RElement::findIntersectionPoints(beam, cable, nodes, hits), expectIntersection);
+        if (expectIntersection)
+        {
+            QCOMPARE(hits.size(), 1);
+            QCOMPARE(hits.front()[0], 1.0);
+            QCOMPARE(hits.front()[1], 0.0);
+            QCOMPARE(hits.front()[2], 0.0);
+        }
+        else
+        {
+            QVERIFY(hits.isEmpty());
+        }
+    }
+}
+
+void TestElement::collinearOverlapWithOverflowingRayLength()
+{
+    const std::vector<RNode> nodes{{0.0, 0.0, 0.0}, {1.1e308, 1.1e308, 1.1e308},
+                                   {5.5e307, 5.5e307, 5.5e307}};
+    RElement first(R_ELEMENT_TRUSS1);
+    first.setNodeId(0, 0);
+    first.setNodeId(1, 1);
+    RElement second(R_ELEMENT_TRUSS1);
+    second.setNodeId(0, 0);
+    second.setNodeId(1, 2);
+    QList<RR3Vector> hits;
+    QVERIFY(RElement::findIntersectionPoints(first, second, nodes, hits, true));
+    QVERIFY(hits.isEmpty());
+    QVERIFY(RElement::findIntersectionPoints(first, second, nodes, hits));
+    QCOMPARE(hits.size(), 1);
+    for (const double coordinate : hits.front())
+        QVERIFY(std::abs(coordinate / 5.5e307 - 1.0) < 1.0e-12);
 }
 
 void TestElement::scalarColorsUseFiniteCoordinates_data()

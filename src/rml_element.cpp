@@ -3,6 +3,7 @@
 #include <vector>
 #include <string>
 #include <cmath>
+#include <optional>
 
 #include <rbl_error.h>
 #include <rbl_logger.h>
@@ -2845,6 +2846,37 @@ bool RElement::hasConstantDerivative(RElementType type)
 
 bool RElement::findIntersectionPoints(const RElement &e1, const RElement &e2, const std::vector<RNode> &nodes, QList<RR3Vector> &x, bool testOnly)
 {
+    if (e1.size() == 2 && e2.size() == 2
+        && R_ELEMENT_TYPE_IS_LINE(e1.getType()) && R_ELEMENT_TYPE_IS_LINE(e2.getType()))
+    {
+        const bool firstShared = e2.hasNodeId(e1.getNodeId(0));
+        const bool secondShared = e2.hasNodeId(e1.getNodeId(1));
+        if (firstShared != secondShared)
+        {
+            // Two straight members sharing one indexed endpoint can only
+            // intersect beyond that endpoint if their rays overlap. Check
+            // before scaling makes roundoff at the joint look like a split point.
+            const uint shared = e1.getNodeId(firstShared ? 0 : 1);
+            const auto &origin = nodes[shared];
+            const auto unitRay = [&origin](const RNode &end) -> std::optional<RR3Vector>
+            {
+                RR3Vector ray(end.getX() - origin.getX(), end.getY() - origin.getY(), end.getZ() - origin.getZ());
+                const double length = std::hypot(ray[0], ray[1], ray[2]);
+                // The original scaled test can still handle a finite segment
+                // whose unscaled length overflows.
+                if (!(length > 0.0 && std::isfinite(length)))
+                    return std::nullopt;
+                for (double &component : ray)
+                    component /= length;
+                return ray;
+            };
+            const auto ray1 = unitRay(nodes[e1.getNodeId(firstShared ? 1 : 0)]);
+            const auto ray2 = unitRay(nodes[e2.getNodeId(e2.getNodeId(0) == shared ? 1 : 0)]);
+            if (ray1 && ray2 && (!RR3Vector::areParallel(*ray1, *ray2) || RR3Vector::dot(*ray1, *ray2) <= 0.0))
+                return false;
+        }
+    }
+
     std::vector<RNode> p1;
     std::vector<RNode> p2;
     QList<RSegment> s1;
