@@ -9087,147 +9087,98 @@ void RModel::writeBinary(const QString &fileName) const
 } /* RModel::writeBinary */
 
 
+namespace
+{
+std::vector<RUVector> findElementNeighbors(const RModel &model, bool volume)
+{
+    const uint elementCount = model.getNElements();
+    std::vector<RUVector> neighbors(elementCount);
+    std::vector<RUVector> incidentElements(model.getNNodes());
+    std::vector<RLimitBox> boxes(elementCount);
+    RUVector elements;
+    elements.reserve(elementCount);
+
+    for (uint id = 0; id < elementCount; ++id)
+    {
+        const RElement &element = model.getElement(id);
+        const auto type = element.getType();
+        if (volume ? !R_ELEMENT_TYPE_IS_VOLUME(type) : !R_ELEMENT_TYPE_IS_SURFACE(type))
+            continue;
+
+        elements.push_back(id);
+        neighbors[id].reserve(RElement::getNNeighbors(type));
+        for (uint node = 0; node < element.size(); ++node)
+            incidentElements.at(element.getNodeId(node)).push_back(id);
+        element.findLimitBox(model.getNodes(), boxes[id]);
+    }
+
+    RUVector candidates;
+    uint64_t processed = 0;
+    for (uint id : elements)
+    {
+        if (++processed % 1024 == 0)
+            RProgressPrint(processed, elements.size());
+
+        const RElement &element = model.getElement(id);
+        const uint neighborLimit = RElement::getNNeighbors(element.getType());
+        if (volume && neighbors[id].size() >= neighborLimit)
+            continue;
+
+        // Only elements sharing a node can be neighbors. Visit each pair once,
+        // in element-ID order, and retain isNeighbor's mixed-order rules.
+        candidates.clear();
+        for (uint node = 0; node < element.size(); ++node)
+        {
+            const RUVector &incidence = incidentElements[element.getNodeId(node)];
+            candidates.insert(candidates.end(), std::upper_bound(incidence.begin(), incidence.end(), id),
+                              incidence.end());
+        }
+        std::sort(candidates.begin(), candidates.end());
+        candidates.erase(std::unique(candidates.begin(), candidates.end()), candidates.end());
+
+        for (uint other : candidates)
+        {
+            const RElement &candidate = model.getElement(other);
+            if (volume && neighbors[other].size() >= RElement::getNNeighbors(candidate.getType()))
+                continue;
+            if (!RLimitBox::areIntersecting(boxes[id], boxes[other]) || !element.isNeighbor(candidate))
+                continue;
+
+            neighbors[id].push_back(other);
+            neighbors[other].push_back(id);
+            if (volume && neighbors[id].size() == neighborLimit)
+                break;
+        }
+    }
+    return neighbors;
+}
+}
+
 std::vector<RUVector> RModel::findSurfaceNeighbors() const
 {
-    std::vector<RUVector> neigs;
-
     RLogger::info("Finding surface neighbors\n");
     RLogger::indent();
     RProgressInitialize("Finding surface neighbors");
 
-    neigs.resize(this->getNElements());
-
-    RUVector surfaceElements;
-    surfaceElements.reserve(this->getNElements());
-    for (uint i=0;i<this->getNElements();i++)
-    {
-        if (R_ELEMENT_TYPE_IS_SURFACE(this->getElement(i).getType()))
-        {
-            surfaceElements.push_back(i);
-            neigs[i].reserve(RElement::getNNeighbors(this->getElement(i).getType()));
-        }
-    }
-
-    uint64_t nProcessed = 0;
-#pragma omp parallel for default(shared)
-    for (int64_t i=0;i<int64_t(surfaceElements.size());i++)
-    {
-        uint elementID1 = surfaceElements[i];
-#pragma omp critical
-        {
-            RProgressPrint(++nProcessed,surfaceElements.size());
-        }
-        RLimitBox lb1,lb2;
-        this->getElement(elementID1).findLimitBox(this->getNodes(),lb1);
-
-        for (uint j=uint(i+1);j<surfaceElements.size();j++)
-        {
-            uint elementID2 = surfaceElements[j];
-            this->getElement(elementID2).findLimitBox(this->getNodes(),lb2);
-            if (!RLimitBox::areIntersecting(lb1,lb2))
-            {
-                continue;
-            }
-
-            if (this->getElement(elementID1).isNeighbor(this->getElement(elementID2)))
-            {
-#pragma omp critical
-                {
-                    neigs[elementID1].push_back(elementID2);
-                    neigs[elementID2].push_back(elementID1);
-                }
-            }
-        }
-    }
+    auto neighbors = findElementNeighbors(*this, false);
 
     RProgressFinalize();
     RLogger::unindent();
-    return neigs;
-} /* RModel::findSurfaceNeighbors */
+    return neighbors;
+}
 
 std::vector<RUVector> RModel::findVolumeNeighbors() const
 {
-    std::vector<RUVector> neigs;
-
     RLogger::info("Finding volume neighbors\n");
     RLogger::indent();
     RProgressInitialize("Finding volume neighbors");
 
-    neigs.resize(this->getNElements());
-
-    RUVector volumeElements;
-    RUVector volumeNeighborCount;
-    volumeElements.reserve(this->getNElements());
-    volumeNeighborCount.resize(this->getNElements());
-    for (uint i=0;i<this->getNElements();i++)
-    {
-        if (R_ELEMENT_TYPE_IS_VOLUME(this->getElement(i).getType()))
-        {
-            volumeElements.push_back(i);
-            volumeNeighborCount[i] = RElement::getNNeighbors(this->getElement(i).getType());
-            neigs[i].reserve(volumeNeighborCount[i]);
-        }
-    }
-
-    uint64_t nProcessed = 0;
-#pragma omp parallel for default(shared)
-    for (int64_t i=0;i<int64_t(volumeElements.size());i++)
-    {
-#pragma omp critical
-        {
-            RProgressPrint(++nProcessed,uint64_t(volumeElements.size()));
-        }
-        uint elementID1 = volumeElements[uint(i)];
-
-        if (neigs[elementID1].size() >= volumeNeighborCount[elementID1])
-        {
-            continue;
-        }
-
-        RLimitBox lb1,lb2;
-        this->getElement(elementID1).findLimitBox(this->getNodes(),lb1);
-
-        for (uint j=uint(i+1);j<volumeElements.size();j++)
-        {
-            uint elementID2 = volumeElements[j];
-
-            if (neigs[elementID2].size() >= volumeNeighborCount[elementID2])
-            {
-                continue;
-            }
-
-            this->getElement(elementID2).findLimitBox(this->getNodes(),lb2);
-            if (!RLimitBox::areIntersecting(lb1,lb2))
-            {
-                continue;
-            }
-
-            bool skip = false;
-            if (this->getElement(elementID1).isNeighbor(this->getElement(elementID2)))
-            {
-#pragma omp critical
-                {
-                    neigs[elementID1].push_back(elementID2);
-                    neigs[elementID2].push_back(elementID1);
-                }
-                if (neigs[elementID1].size() == volumeNeighborCount[elementID1])
-                {
-                    skip = true;
-                }
-            }
-            if (skip)
-            {
-                break;
-            }
-        }
-    }
+    auto neighbors = findElementNeighbors(*this, true);
 
     RProgressFinalize();
     RLogger::unindent();
-
-    return neigs;
-} /* RModel::findVolumeNeighbors */
-
+    return neighbors;
+}
 
 void RModel::markSurfaceNeighbors(uint elementID,
                                  double angle,

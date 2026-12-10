@@ -1,6 +1,7 @@
 #include <QtTest>
 
 #include <cmath>
+#include <initializer_list>
 
 #include "rml_element.h"
 #include "rml_model.h"
@@ -16,6 +17,7 @@ private slots:
     void typeChangeResizesNodes();
     void intersectionSweepMatchesAllPairs_data();
     void intersectionSweepMatchesAllPairs();
+    void indexedNeighborsMatchAllPairs();
     void sharedLineEndpointSurvivesCoordinateScaling();
     void lineIntersectionControls();
     void collinearOverlapWithOverflowingRayLength();
@@ -76,6 +78,74 @@ void TestElement::intersectionSweepMatchesAllPairs()
         }
     QVERIFY(!expected.empty());
     QCOMPARE(model.findIntersectedElements(), QList<uint>(expected.begin(),expected.end()));
+}
+
+void TestElement::indexedNeighborsMatchAllPairs()
+{
+    class NeighborTestModel : public RModel
+    {
+    public:
+        using RModel::findSurfaceNeighbors;
+        using RModel::findVolumeNeighbors;
+    };
+    NeighborTestModel model;
+    for (uint i = 0; i < 32; ++i)
+        model.addNode(RNode(double(i % 3), double(i % 5), double(i % 7)));
+    const auto add = [&](RElementType type, std::initializer_list<uint> ids) {
+        RElement element(type);
+        uint position = 0;
+        for (uint id : ids)
+            element.setNodeId(position++, id);
+        model.addElement(element);
+    };
+    // Mix linear and quadratic surfaces, duplicate faces and disjoint IDs.
+    add(R_ELEMENT_TRI1, {0, 1, 2});
+    add(R_ELEMENT_TRI2, {0, 1, 3, 4, 5, 6});
+    add(R_ELEMENT_QUAD2, {0, 1, 7, 8, 4, 9, 10, 11});
+    add(R_ELEMENT_QUAD2, {0, 1, 12, 13, 14, 15, 16, 17});
+    add(R_ELEMENT_TRI1, {0, 1, 2});
+    add(R_ELEMENT_TRI1, {20, 21, 22});
+    // A shared nonmanifold face also exercises the volume neighbor limit.
+    for (uint thirdCorner = 3; thirdCorner < 10; ++thirdCorner)
+        add(R_ELEMENT_TETRA1, {0, 1, 2, thirdCorner});
+    add(R_ELEMENT_HEXA1, {1, 0, 2, 10, 11, 12, 13, 14});
+    add(R_ELEMENT_HEXA1, {1, 0, 2, 10, 15, 16, 17, 18});
+
+    for (bool volume : {false, true})
+    {
+        const auto relevant = [volume](RElementType type) {
+            return volume ? R_ELEMENT_TYPE_IS_VOLUME(type) : R_ELEMENT_TYPE_IS_SURFACE(type);
+        };
+        const uint count = model.getNElements();
+        std::vector<RUVector> expected(count);
+        for (uint id = 0; id < count; ++id)
+        {
+            const RElement &element = model.getElement(id);
+            if (!relevant(element.getType()))
+                continue;
+            RLimitBox box;
+            element.findLimitBox(model.getNodes(), box);
+            for (uint other = id + 1; other < count; ++other)
+            {
+                if (volume && expected[id].size() >= RElement::getNNeighbors(element.getType()))
+                    break;
+                const RElement &candidate = model.getElement(other);
+                if (!relevant(candidate.getType())
+                    || (volume && expected[other].size() >= RElement::getNNeighbors(candidate.getType())))
+                    continue;
+                RLimitBox candidateBox;
+                candidate.findLimitBox(model.getNodes(), candidateBox);
+                if (RLimitBox::areIntersecting(box, candidateBox) && element.isNeighbor(candidate))
+                {
+                    expected[id].push_back(other);
+                    expected[other].push_back(id);
+                }
+            }
+        }
+        QVERIFY(!(volume ? expected[6] : expected[0]).empty());
+        const auto actual = volume ? model.findVolumeNeighbors() : model.findSurfaceNeighbors();
+        QVERIFY(actual == expected);
+    }
 }
 
 void TestElement::sharedLineEndpointSurvivesCoordinateScaling()
